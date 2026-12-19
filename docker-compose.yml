@@ -1,0 +1,70 @@
+services:
+  postgres:
+    image: postgres:16-alpine
+    container_name: vyshmarket-postgres
+    environment:
+      POSTGRES_USER: postgres
+      POSTGRES_PASSWORD: vyshmarket
+    volumes:
+      - pg_data:/var/lib/postgresql/data
+      - ./infra/initdb:/docker-entrypoint-initdb.d:ro
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U postgres"]
+      interval: 5s
+      timeout: 3s
+      retries: 30
+
+  nats:
+    image: nats:2.10-alpine
+    container_name: vyshmarket-nats
+    command: ["-js", "-m", "8222"]
+    ports:
+      - "4222:4222"
+    healthcheck:
+      test: ["CMD", "wget", "-q", "-O", "/dev/null", "http://127.0.0.1:8222/varz"]
+      interval: 5s
+      timeout: 3s
+      retries: 30
+
+  orders:
+    build: ./src/OrdersService
+    container_name: vyshmarket-orders
+    environment:
+      - ConnectionStrings__Default=Host=postgres;Port=5432;Database=orders;Username=postgres;Password=vyshmarket
+      - NATS_URL=nats://nats:4222
+      - ASPNETCORE_ENVIRONMENT=Production
+    ports:
+      - "8001:8001"
+    depends_on:
+      postgres:
+        condition: service_healthy
+      nats:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD", "curl", "-f", "http://localhost:8001/health"]
+      interval: 5s
+      timeout: 3s
+      retries: 30
+
+  payments:
+    build: ./src/PaymentsService
+    container_name: vyshmarket-payments
+    environment:
+      - ConnectionStrings__Default=Host=postgres;Port=5432;Database=payments;Username=postgres;Password=vyshmarket
+      - NATS_URL=nats://nats:4222
+      - ASPNETCORE_ENVIRONMENT=Production
+    ports:
+      - "8002:8002"
+    depends_on:
+      postgres:
+        condition: service_healthy
+      nats:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD", "curl", "-f", "http://localhost:8002/health"]
+      interval: 5s
+      timeout: 3s
+      retries: 30
+
+volumes:
+  pg_data:
